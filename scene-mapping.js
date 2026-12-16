@@ -87,7 +87,7 @@ function sceneMappingOpen(){
 }
 function sceneMappingBinding(s,block,row){
   const [oid,pid]=row.ontology.split('.'),p=sceneMappingObjects(s).find(o=>o.id===oid)?.props.find(p=>p.id===pid),queryable=['Material','Software'].includes(oid);
-  const sourceCapabilities=queryable?capabilities.filter(c=>c.object===oid&&connector(c.connector)?.enabled&&c.maps.some(m=>m.target===row.ontology)&&c.maps.some(m=>m.target===`${oid}.${obj(oid)?.props.find(p=>p.key)?.id}`)).map(c=>c.id):[];
+  const sourceCapabilities=queryable?capabilities.filter(c=>sceneCanReference(s,c)&&c.object===oid&&connector(c.connector)?.enabled&&c.maps.some(m=>m.target===row.ontology)&&c.maps.some(m=>m.target===`${oid}.${obj(oid)?.props.find(p=>p.key)?.id}`)).map(c=>c.id):[];
   // 名称匹配不证明来源可用；无可用查询时显式使用当前表单输入。
   const preferred=sourceCapabilities.includes(oid==='Material'?s.master:'software.getPackage')?(oid==='Material'?s.master:'software.getPackage'):sourceCapabilities[0];
   return {label:row.label,target:scenePrefix(s,block.id)+row.key,ontology:row.ontology,sinkTable:block.table,sinkColumn:row.column,direction:'建议写入',policy:p?.key?'保持稳定引用':'差异确认',instanceMode:preferred?'scene':'input',sourceCapabilities:preferred?[preferred]:[],method:'AI 名称匹配建议（本地模拟，经人工确认）'};

@@ -11,7 +11,7 @@ function sceneRuleIntentAnalyze(s,text){
   const completeChainExample='提交前逐条校验物料行：如果申请人为后端业务部人员，使用主单申请人编号 order.applicantCode（映射 Person.personCode），通过人员查询接口 demo.personDepartment 获取 Person.department，并判断 Person.department 等于后端业务部。使用当前物料行 row.materialCode 映射的 Material.materialCode，作为参数 materialCode 调用校验接口 demo.minimumByMaterial；返回路径 minimumSystem.status，返回类型为文本，判断 minimumSystem.status=已发布（eq），已发布才允许提交，未发布拦截提交。返回空值、接口超时、人员身份不一致或未知状态均按未知阻断；生成后默认停用，必须人工确认并保存。';
   const locked=typeof sceneMappingObjects==='function'?sceneMappingObjects(s):[];
   const blocks=Object.values(s?.workflow?.blocks||{}),main=blocks.find(b=>!b.parent);
-  const caps=typeof capabilities!=='undefined'?capabilities:[];
+  const caps=typeof capabilities!=='undefined'?capabilities.filter(c=>typeof sceneCanReference!=='function'||sceneCanReference(s,c)):[];
   const norm=x=>String(x??'').replace(/\s+/g,'').toLowerCase();
   const clean=x=>String(x??'').trim().replace(/^(?:必须|应当|应该|需要|应)\s*/,'').trim();
   const issue=message=>{if(!result.clarifications.includes(message))result.clarifications.push(message);};

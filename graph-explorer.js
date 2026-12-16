@@ -10,7 +10,7 @@ paths.exitFullscreen = 'M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5';
 function objectGraphModel(id) {
   const root = obj(id);
   if (!root) return {root:null,edges:[],neighbors:[],incoming:0,outgoing:0};
-  const edges = relations.filter(r => (r.from === id || r.to === id) && obj(r.from) && obj(r.to));
+  const edges = relations.filter(r => r.relationType!=='permission' && (r.from === id || r.to === id) && obj(r.from) && obj(r.to));
   const ids = [...new Set(edges.flatMap(r => [r.from,r.to]))].filter(other => other !== id);
   return {root,edges,neighbors:ids.map(other => obj(other)),incoming:edges.filter(r => r.to === id).length,outgoing:edges.filter(r => r.from === id).length};
 }
@@ -183,7 +183,7 @@ function globalRelationScope() {
 }
 
 function globalGraphModel() {
-  const {nodes,edges} = globalRelationScope();
+  const scope=globalRelationScope(),nodes=scope.nodes,edges=scope.edges.filter(r=>r.relationType!=='permission');
   const adjacency = new Map(nodes.map(o => [o.id,new Set()]));
   const outgoing = new Map(nodes.map(o => [o.id,0])), incoming = new Map(nodes.map(o => [o.id,0]));
   for (const r of edges) {
@@ -307,7 +307,7 @@ function globalGraphDiagram(model=globalGraphModel()) {
 }
 
 function globalRelationsPage() {
-  const {nodes,edges}=globalRelationScope(), view=state.relationView||'list';
+  const scope=globalRelationScope(),view=state.relationView||'list',nodes=scope.nodes,edges=view==='graph'?scope.edges.filter(r=>r.relationType!=='permission'):scope.edges;
   const query=String(state.relationQuery||'').trim().toLowerCase();
   const filtered=edges.filter(r => !query || [r.name,name(r.from),r.from,name(r.to),r.to,r.method,r.card].some(value => String(value||'').toLowerCase().includes(query)));
   const switcher=`<div class="global-relation-switch" role="tablist" aria-label="关系视图">${[['list','关系列表','link'],['graph','全量图谱','graph']].map(([id,label,ic]) => btn(label,'global-relation-view',view===id?'primary':'sm',ic,`role="tab" data-view="${id}" aria-selected="${view===id}"`)).join('')}</div>`;

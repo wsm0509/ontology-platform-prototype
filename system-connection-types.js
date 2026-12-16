@@ -5,7 +5,7 @@ function systemConnectionDraft(c={}){
   const types=c.types?[...c.types]:c.kind?[c.kind==='数据库'?'database':c.kind==='MCP'?'mcp':'api']:[];
   const databaseEndpoint=String(c.endpoint||'').match(/^([^:/]+)(?::(\d+))?(?:\/(.+))?$/);
   const tables=capabilities.filter(a=>a.connector===c.id&&a.method==='数据库查询').flatMap(a=>Array.isArray(a.tables)?a.tables:[a.resource.replace(/[（(].*$/,'').trim()]).filter(Boolean);
-  return {...structuredClone(c),id:c.id||'',name:c.name||'',owner:c.owner||'',desc:c.desc||'',timeout:c.timeout??3000,retry:c.retry??1,enabled:c.enabled??true,active:c.enabled===false?'停用':'启用',types,configs:{
+  return {...structuredClone(c),domains:[...(c.domains||(c.id?['*']:[]))],id:c.id||'',name:c.name||'',owner:c.owner||'',desc:c.desc||'',timeout:c.timeout??3000,retry:c.retry??1,enabled:c.enabled??true,active:c.enabled===false?'停用':'启用',types,configs:{
     database:{driver:'Oracle',host:c.kind==='数据库'?databaseEndpoint?.[1]||'':'',port:c.kind==='数据库'?databaseEndpoint?.[2]||1521:1521,database:c.kind==='数据库'?databaseEndpoint?.[3]||'':'',schema:'',username:'',auth:c.kind==='数据库'?c.auth||'':'',tables:[...new Set(tables)].map(name=>({name,description:''})),simulation:'success',...structuredClone(c.configs?.database||{})},
     api:{url:c.kind==='REST API'?c.endpoint||'':'',authentication:c.auth?'reference':'none',auth:c.kind==='REST API'?c.auth||'':'',healthPath:'/health',simulation:'success',...structuredClone(c.configs?.api||{})},
     mcp:{url:c.kind==='MCP'?c.endpoint||'':'',transport:'Streamable HTTP',authentication:c.auth?'reference':'none',auth:c.kind==='MCP'?c.auth||'':'',simulation:'success',...structuredClone(c.configs?.mcp||{})}
@@ -15,8 +15,21 @@ function systemConnectionField(label,type,key,value,kind='text',choices=[],help=
   const id=`connection-${type}-${key}`;return `<div class="form-field"><label for="${id}">${label}</label>${kind==='select'?`<select id="${id}" data-connection-type="${type}" data-connection-key="${key}">${options(choices,value)}</select>`:`<input id="${id}" type="${kind}" value="${esc(value??'')}" data-connection-type="${type}" data-connection-key="${key}" autocomplete="off">`}${help?`<small>${help}</small>`:''}</div>`;
 }
 function systemConnectionSignature(v,type){return JSON.stringify({id:v.id,timeout:Number(v.timeout),retry:Number(v.retry),config:v.configs[type]});}
+function connectionDomainOptions(){
+  return [['*','全部业务域'],...Object.entries(typeof permissionDomainNames==='undefined'?{COMMON:'公共域',BASELINE:'项目管理域'}:permissionDomainNames)];
+}
+function connectionDomainText(c){
+  const labels=new Map(connectionDomainOptions());
+  return (c?.domains||['*']).map(id=>labels.get(id)||id).join('、');
+}
+function connectionDomainField(v){
+  return `<fieldset class="wide domain-choices"><legend>适用业务域 *</legend><div>${connectionDomainOptions().map(([id,label])=>
+    `<label><input type="checkbox" data-connection-domain="${esc(id)}" ${v.domains.includes(id)?'checked':''}>${esc(label)}</label>`).join('')}</div>
+    <p class="tiny muted">可多选。取数能力继承此范围，移除业务域后，该域的场景将无法再调用此连接。</p></fieldset>`;
+}
 function systemConnectionCommonError(d){
   const v=d.draft;if(!v.name.trim()||!/^[A-Za-z]\w*$/.test(v.id))return '请填写系统名称及合法英文代号。';
+  if(!v.domains?.length||v.domains.some(id=>!connectionDomainOptions().some(([key])=>key===id))||v.domains.includes('*')&&v.domains.length>1)return '请至少选择一个适用业务域，或选择全部业务域。';
   if(!v.types.length||v.types.some(type=>!systemConnectionTypes.some(t=>t[0]===type)))return '请至少选择一种连接类型。';
   if(d.isNew&&connector(v.id))return '系统连接英文代号已存在。';
   if(!d.isNew&&(!connector(d.originalId)||v.id!==d.originalId))return '系统连接已不存在或英文代号已改变，请保留原代号。';
@@ -82,7 +95,7 @@ extraDrawers.connector=function(){
     systemConnectionField(type==='api'?'API 基础地址 *':'MCP 服务地址 *',type,'url',c.url)+systemConnectionField(type==='api'?'连通性检查路径 *':'传输方式 *',type,type==='api'?'healthPath':'transport',type==='api'?c.healthPath:c.transport,type==='api'?'text':'select',type==='api'?[]:['Streamable HTTP','SSE'])+systemConnectionField('认证方式',type,'authentication',c.authentication,'select',[['none','无需认证'],['reference','使用登录凭据引用']])+(c.authentication==='reference'?systemConnectionField('登录凭据引用 *',type,'auth',c.auth):'')}
     </div>${type==='database'?`<div class="between section-gap"><div><h4>数据表</h4><p class="tiny muted section-gap">可添加多张表，验证时逐表检查读取权限。</p></div>${btn('添加数据表','system-add-table','sm','plus')}</div><div class="table-wrap section-gap"><table class="system-tables"><thead><tr><th>表名 *</th><th>用途说明</th><th>验证结果</th><th>操作</th></tr></thead><tbody>${c.tables.map((table,i)=>`<tr><td><input aria-label="数据表 ${i+1} 名称" data-connection-table="${i}" data-table-key="name" value="${esc(table.name)}" placeholder="例如 PIS_MATERIAL"></td><td><input aria-label="数据表 ${i+1} 用途" data-connection-table="${i}" data-table-key="description" value="${esc(table.description||'')}"></td><td><span data-connection-table-result>${result?.signature===systemConnectionSignature(v,type)?result.tables[i]?.status==='passed'?'模拟可读取':'模拟验证失败':'未验证'}</span></td><td><button class="link danger-text" data-action="system-remove-table" data-index="${i}">移除</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">尚未添加数据表，请先添加至少一张表。</td></tr>'}</tbody></table></div>`:''}
     <div class="system-verification ${result?.status||''}" data-connection-result="${type}" role="status">${result?.signature===systemConnectionSignature(v,type)?`${esc(result.message)} · ${result.time}`:'未验证 · 配置完成后请验证'}</div><details class="section-gap"><summary class="tiny muted">验证演示设置</summary><div class="form-grid section-gap">${systemConnectionField('模拟验证结果',type,'simulation',c.simulation,'select',type==='database'?[['success','连接与全部表读取成功'],['failed','数据库连接失败'],['table-denied','数据库连通，最后一张表不可读取']]:[['success','连接成功'],['failed','连接失败']])}</div></details></section>`;};
-  return frame(d.isNew?'新增系统连接':`编辑系统连接 · ${esc(v.name)}`,'一个系统可同时使用多种连接；全部配置验证通过后保存。',`<div class="form-grid">${field('系统名称 *','name',v.name)}${field('系统连接英文代号 *','id',v.id)}${field('负责人','owner',v.owner)}${field('是否启用','active',v.active,'select',['启用','停用'])}${field('超时（毫秒）','timeout',v.timeout,'number')}${field('重试次数','retry',v.retry,'number')}${field('系统用途','desc',v.desc,'textarea',[],null,true)}</div><div class="section-gap"><h3>连接类型（可多选） *</h3><div class="system-connection-types">${systemConnectionTypes.map(([type,label,ic])=>`<label class="system-connection-choice ${v.types.includes(type)?'active':''}"><input type="checkbox" data-system-connection-type="${type}" ${v.types.includes(type)?'checked':''}>${icon(ic)}<b>${label}</b></label>`).join('')}</div></div>${v.types.map(section).join('')}<div class="section-gap">${inf('当前为原型模拟验证，不连接真实数据库、API 或 MCP 服务。配置修改后须重新验证，全部通过后才能保存。')}</div>`,btn('验证全部连接（模拟）','system-verify-all','','refresh')+btn('保存系统连接','save-connector','primary','check',`id="save-system-connection" ${systemConnectionReady(d)?'':'disabled'}`),true);
+  return frame(d.isNew?'新增系统连接':`编辑系统连接 · ${esc(v.name)}`,'一个系统可同时使用多种连接；全部配置验证通过后保存。',`<div class="form-grid">${field('系统名称 *','name',v.name)}${field('系统连接英文代号 *','id',v.id)}${field('负责人','owner',v.owner)}${field('是否启用','active',v.active,'select',['启用','停用'])}${connectionDomainField(v)}${field('超时（毫秒）','timeout',v.timeout,'number')}${field('重试次数','retry',v.retry,'number')}${field('系统用途','desc',v.desc,'textarea',[],null,true)}</div><div class="section-gap"><h3>连接类型（可多选） *</h3><div class="system-connection-types">${systemConnectionTypes.map(([type,label,ic])=>`<label class="system-connection-choice ${v.types.includes(type)?'active':''}"><input type="checkbox" data-system-connection-type="${type}" ${v.types.includes(type)?'checked':''}>${icon(ic)}<b>${label}</b></label>`).join('')}</div></div>${v.types.map(section).join('')}<div class="section-gap">${inf('当前为原型模拟验证，不连接真实数据库、API 或 MCP 服务。配置修改后须重新验证，全部通过后才能保存。')}</div>`,btn('验证全部连接（模拟）','system-verify-all','','refresh')+btn('保存系统连接','save-connector','primary','check',`id="save-system-connection" ${systemConnectionReady(d)?'':'disabled'}`),true);
 };
 Object.assign(actionsMap,{
   'add-connector':()=>openDrawer('connector',systemConnectionDraft(),{isNew:true,verifications:{}}),
@@ -99,10 +112,21 @@ Object.assign(actionsMap,{
     if(d.isNew)systemConnectors.push(v);else systemConnectors[systemConnectors.findIndex(c=>c.id===d.originalId)]=v;
     studio.connector=v.id;studio.connectorTab='connection';changed();Object.values(appScenes).forEach(s=>{s.lastResult=null;});log('系统连接配置',v.name,'成功',`${v.types.map(type=>systemConnectionTypes.find(t=>t[0]===type)[1]).join('、')}；全部模拟验证通过`);closeOverlay(true);render();toast('系统连接已保存');
   },
-  'connector-test':el=>{actionsMap['edit-connector'](el);if(state.drawer?.type==='connector')systemConnectionVerify();}
+  'connector-test':el=>{
+    const c=connector(el.dataset.id);if(!c)return;
+    const draft=systemConnectionDraft(c),error=systemConnectionCommonError({draft,originalId:c.id})||draft.types.map(type=>systemConnectionTypeError(draft,type)|| (draft.configs[type].simulation!=='success'?'模拟连接失败':'')).find(Boolean);
+    c.lastTest=error||'全部已选连接模拟验证通过 · '+now();log('连接测试',c.name,error?'失败':'成功',c.lastTest);render();toast(c.lastTest);
+  }
 });
 function systemConnectionInput(e){
   const d=state.drawer,el=e.target;if(d?.type!=='connector')return;
+  if(el.dataset.connectionDomain){
+    if(e.type!=='change')return;
+    const id=el.dataset.connectionDomain;
+    const values=d.draft.domains.filter(key=>key!=='*'&&key!==id);
+    d.draft.domains=id==='*'?(el.checked?['*']:[]):el.checked?[...values,id]:values;
+    d.dirty=true;d.error='';drawOverlay();return;
+  }
   if(el.dataset.systemConnectionType){const type=el.dataset.systemConnectionType;d.draft.types=d.draft.types.filter(value=>value!==type);if(el.checked)d.draft.types.push(type);systemConnectionInvalidate(d);drawOverlay();return;}
   if(el.dataset.connectionType){const type=el.dataset.connectionType,key=el.dataset.connectionKey;d.draft.configs[type][key]=el.value;systemConnectionInvalidate(d);if(e.type==='change'&&key==='authentication')drawOverlay();return;}
   if(el.hasAttribute('data-connection-table')){const row=d.draft.configs.database.tables[Number(el.dataset.connectionTable)];if(row)row[el.dataset.tableKey]=el.value;systemConnectionInvalidate(d);return;}
@@ -114,13 +138,16 @@ document.addEventListener('change',systemConnectionInput);
 const systemConnectionPageBefore=pages.connections;
 pages.connections=function(){
   if(!systemConnectors.length)return systemConnectionPageBefore();
-  if(!connector())studio.connector=systemConnectors[0].id;
+  const available=systemConnectors.filter(c=>resourceVisible('connector',c.id));
+  if(!available.length)return header('系统连接','当前身份没有可查看的系统连接。',btn('新增系统连接','add-connector','primary','plus'),'数据接入');
+  if(!available.includes(connector()))studio.connector=available[0].id;
   let html=systemConnectionPageBefore();
-  for(const c of systemConnectors){const v=systemConnectionDraft(c),labels=v.types.map(type=>systemConnectionTypes.find(t=>t[0]===type)?.[1]).join(' + ');html=html.replace(`${esc(c.kind)} · ${capabilities.filter(a=>a.connector===c.id).length} 项查询`,`${esc(labels)} · ${capabilities.filter(a=>a.connector===c.id).length} 项查询`);}
+  for(const c of available){const v=systemConnectionDraft(c),labels=v.types.map(type=>systemConnectionTypes.find(t=>t[0]===type)?.[1]).join(' + '),count=capabilities.filter(a=>a.connector===c.id&&resourceVisible('capability',a.id)).length;html=html.replace(`${esc(c.kind)} · ${count} 项查询`,`${esc(labels)} · ${count} 项查询`);}
   const current=connector(),currentTypes=systemConnectionDraft(current).types.map(type=>systemConnectionTypes.find(t=>t[0]===type)?.[1]).join(' + ');
-  html=html.replace(`<span>${icon('db')}${esc(current.kind)}</span>`,`<span>${icon('link')}${esc(currentTypes)}</span>`);
+  html=html.replace(`<span>${icon('db')}${esc(current.kind)}</span>`,`<span>${icon('link')}${esc(currentTypes)}</span><span>适用业务域：${esc(connectionDomainText(current))}</span>`);
   if(studio.connectorTab!=='connection')return html;
-  const c=connector(),v=systemConnectionDraft(c),body=`<div class="panel-body system-connection-summary">${v.types.map(type=>{const config=v.configs[type],label=systemConnectionTypes.find(t=>t[0]===type)[1],result=c.verifications?.[type];return `<section class="system-connection-section"><div class="between"><h3>${label}</h3>${pill(result?.status==='passed'?'模拟验证通过':'待验证',result?.status==='passed'?'green':'amber')}</div><dl class="kv section-gap">${type==='database'?`<dt>数据库</dt><dd>${esc(config.driver)} · ${esc(config.host)}:${esc(config.port)}/${esc(config.database)}</dd><dt>数据表</dt><dd>${config.tables.length?config.tables.map(t=>esc(t.name)).join('、'):'尚未配置'}</dd>`:`<dt>服务地址</dt><dd><code>${esc(config.url)}</code></dd>${type==='mcp'?`<dt>传输方式</dt><dd>${esc(config.transport)}</dd>`:`<dt>检查路径</dt><dd>${esc(config.healthPath)}</dd>`}`}<dt>凭据引用</dt><dd>${esc(config.auth||'无需认证 / 未配置')}</dd></dl>${type==='database'&&result?.tables.length?`<div class="table-wrap section-gap"><table><thead><tr><th>数据表</th><th>验证结果</th></tr></thead><tbody>${result.tables.map(t=>`<tr><td>${esc(t.name)}</td><td>${pill(t.status==='passed'?'模拟可读取':'模拟验证失败',t.status==='passed'?'green':'red')}</td></tr>`).join('')}</tbody></table></div>`:''}</section>`}).join('')}<div class="row section-gap">${btn('编辑配置与验证','edit-connector','','edit',`data-id="${esc(c.id)}"`)}</div><p class="tiny muted section-gap">连通性为本地模拟结果，未发起真实网络请求。</p></div>`;
+  const c=connector(),v=systemConnectionDraft(c),editable=typeof resourceAllowed!=='function'||resourceAllowed('connector',c.id,'edit');
+  const body=`<div class="panel-body system-connection-summary">${v.types.map(type=>{const config=v.configs[type],label=systemConnectionTypes.find(t=>t[0]===type)[1],result=c.verifications?.[type];return `<section class="system-connection-section"><div class="between"><h3>${label}</h3>${pill(result?.status==='passed'?'模拟验证通过':'待验证',result?.status==='passed'?'green':'amber')}</div><dl class="kv section-gap">${type==='database'?`<dt>数据库</dt><dd>${esc(config.driver)} · ${esc(config.host)}:${esc(config.port)}/${esc(config.database)}</dd><dt>数据表</dt><dd>${config.tables.length?config.tables.map(t=>esc(t.name)).join('、'):'尚未配置'}</dd>`:`<dt>服务地址</dt><dd><code>${esc(config.url)}</code></dd>${type==='mcp'?`<dt>传输方式</dt><dd>${esc(config.transport)}</dd>`:`<dt>检查路径</dt><dd>${esc(config.healthPath)}</dd>`}`}${editable?`<dt>凭据引用</dt><dd>${esc(config.auth||'无需认证 / 未配置')}</dd>`:''}</dl>${type==='database'&&result?.tables.length?`<div class="table-wrap section-gap"><table><thead><tr><th>数据表</th><th>验证结果</th></tr></thead><tbody>${result.tables.map(t=>`<tr><td>${esc(t.name)}</td><td>${pill(t.status==='passed'?'模拟可读取':'模拟验证失败',t.status==='passed'?'green':'red')}</td></tr>`).join('')}</tbody></table></div>`:''}</section>`}).join('')}${editable?`<div class="row section-gap">${btn('测试连接','connector-test','','refresh',`data-id="${esc(c.id)}"`)}${btn('编辑配置与验证','edit-connector','','edit',`data-id="${esc(c.id)}"`)}</div>`:inf('只读查看。配置和连接测试需要连接器编辑权限。')}${c.lastTest?`<p class="tiny muted section-gap">${esc(c.lastTest)}</p>`:''}<p class="tiny muted section-gap">连通性为本地模拟结果，未发起真实网络请求。</p></div>`;
   const start=html.indexOf('<div class="panel-body"><dl class="kv"><dt>端点 / 服务</dt>');if(start<0)return html;
   return html.slice(0,start)+body+'</section></div>';
 };
@@ -166,7 +193,7 @@ extraDrawers.capability=function(){
   const isDatabase=c.method==='数据库查询',resource=field(isDatabase?'从哪张表查询 *':'调用哪个接口 *','resource',c.resource,'text',[],isDatabase?'填写来源表名，例如 PIS_MATERIAL；原型使用样例数据':'填写接口地址，例如 /materials/{materialCode}；原型使用样例数据',true);
   html=html.replace(method+resource,source);
   html=html.replace(field('从哪个系统查询','connector',c.connector,'select',systemConnectors.map(s=>[s.id,s.name])),field('从哪个系统查询 *','connector',c.connector,'select',[['','请选择系统'],...systemConnectors.map(s=>[s.id,s.name+(s.enabled?'':'（已停用）')])])+selection);
-  if(d.sourceChanged)html=html.replace('<hr class="divider">',`<div id="capability-source-change-note">${inf('系统或连接类型已切换，请重新填写来源字段及所需取值条件；本体对象属性选择已保留。','amber')}</div><hr class="divider">`);
+  if(d.sourceChanged)html=html.replace('<hr class="divider">',`<div id="capability-source-change-note">${inf('系统或连接类型已切换，请重新填写来源字段和取值条件。自主补充值已保留，请确认仍适用。','amber')}</div><hr class="divider">`);
   return html;
 };
 const capabilityConnectionValidateBefore=validateAbility;
@@ -175,13 +202,13 @@ validateAbility=function(c,isNew){
   if(c.connectionType==='database')c.resource=c.tables.join(', ');else c.tables=[];
   return capabilityConnectionValidateBefore(c,isNew);
 };
-document.addEventListener('input',e=>{const d=state.drawer,el=e.target;if(d?.type!=='capability'||!el.hasAttribute('data-cap-map')||el.dataset.key!=='source')return;if(d.draft.maps.every(map=>map.source.trim())){d.sourceChanged=false;const note=document.getElementById('capability-source-change-note');if(note)note.hidden=true;}});
+document.addEventListener('input',e=>{const d=state.drawer,el=e.target;if(d?.type!=='capability'||!el.hasAttribute('data-cap-map')||el.dataset.key!=='source')return;if(d.draft.maps.every(map=>capabilityValueMode(map)!=='field'||map.source.trim())&&d.draft.maps.every(map=>map.systemValue!=='recordKey'||map.keyFields?.length)){d.sourceChanged=false;const note=document.getElementById('capability-source-change-note');if(note)note.hidden=true;}});
 document.addEventListener('change',e=>{
   const d=state.drawer,el=e.target;if(d?.type!=='capability')return;const c=d.draft;
   if(el.dataset.field==='connector'||el.dataset.field==='connectionType'){
     if(el.dataset.field==='connector')c.connectionType='';
     c.tables=[];c.resource='';c.method=c.connectionType==='database'?'数据库查询':c.connectionType==='mcp'?'MCP':'GET';
-    c.maps.forEach(map=>{map.source='';delete map.conditionField;delete map.conditionValue;delete map.conditionOperator;});d.sourceChanged=true;d.dirty=true;d.tested=false;drawOverlay();return;
+    c.maps.forEach(map=>{if(capabilityValueMode(map)==='field')map.source='';if(map.systemValue==='recordKey')map.keyFields=[];delete map.conditionField;delete map.conditionValue;delete map.conditionOperator;});d.sourceChanged=true;d.dirty=true;d.tested=false;drawOverlay();return;
   }
   if(el.dataset.capabilityTable){const name=el.dataset.capabilityTable;c.tables=c.tables.filter(value=>value!==name);if(el.checked)c.tables.push(name);c.resource=c.tables.join(', ');d.dirty=true;d.tested=false;drawOverlay();}
 });

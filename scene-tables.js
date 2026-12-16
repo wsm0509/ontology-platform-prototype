@@ -14,11 +14,11 @@ function sceneTableIdentifier(value){
   if(['constructor','prototype','__proto__'].includes(id))id='table'+id[0].toUpperCase()+id.slice(1);
   return id;
 }
-function sceneTableDatabases(){
+function sceneTableDatabases(s=scene()){
   if(typeof systemConnectionDraft!=='function')return [];
-  return systemConnectors.filter(c=>c.enabled===true).filter(c=>{const d=systemConnectionDraft(c);return d.types.includes('database')&&Array.isArray(d.configs.database.tables)&&d.configs.database.tables.some(t=>typeof t?.name==='string'&&t.name.trim());});
+  return systemConnectors.filter(c=>c.enabled===true&&connectionSupports(c,sceneBusinessDomain(s))).filter(c=>{const d=systemConnectionDraft(c);return d.types.includes('database')&&Array.isArray(d.configs.database.tables)&&d.configs.database.tables.some(t=>typeof t?.name==='string'&&t.name.trim());});
 }
-function sceneTableTables(database){const c=sceneTableDatabases().find(c=>c.id===database);return c?systemConnectionDraft(c).configs.database.tables.filter(t=>typeof t?.name==='string'&&t.name.trim()):[];}
+function sceneTableTables(database,s=scene()){const c=sceneTableDatabases(s).find(c=>c.id===database);return c?systemConnectionDraft(c).configs.database.tables.filter(t=>typeof t?.name==='string'&&t.name.trim()):[];}
 function sceneTableType(type){
   const t=String(type||'文本').trim();if(['文本','数字','布尔','日期'].includes(t))return t;
   if(['枚举','引用'].includes(t)||/^(?:var)?char|^n?varchar|^text|^string|^clob|^uuid|^enum|^citext/i.test(t))return '文本';
@@ -45,8 +45,8 @@ function sceneTableSchema(block,options={}){
   const database=block?.database||'',table=block?.table||'',empty={database,table,fields:[],source:'',primarySource:'none',label:table,signature:''};
   let configured,raw,source='';
   if(database){
-    const c=sceneTableDatabases().find(c=>c.id===database);if(!c)return {...empty,error:'所选数据库连接不存在、已停用或未配置数据库表，请重新选择数据库。'};
-    configured=sceneTableTables(database).find(t=>t.name.trim().toLowerCase()===table.trim().toLowerCase());if(!configured)return {...empty,error:'所选表已不在数据库配置中，请重新选择表。'};
+    const c=sceneTableDatabases(options.scene).find(c=>c.id===database);if(!c)return {...empty,error:'所选数据库连接不存在、已停用或未配置数据库表，请重新选择数据库。'};
+    configured=sceneTableTables(database,options.scene).find(t=>t.name.trim().toLowerCase()===table.trim().toLowerCase());if(!configured)return {...empty,error:'所选表已不在数据库配置中，请重新选择表。'};
     if(Array.isArray(configured.columns)){raw={...configured,fields:configured.columns};source='config.columns';}
     else if(Array.isArray(configured.fields)){raw=configured;source='config.fields';}
     else{const owner=String(c.id).toUpperCase();raw=tableSchemas[owner]?.find(t=>t.table.trim().toLowerCase()===table.trim().toLowerCase());if(raw)source='tableSchemas:'+owner;}
@@ -142,7 +142,7 @@ function sceneTableBlockIssues(s,b){
   }
   if(!fields.some(f=>f.key===b.keyField))push('字段结构必须包含记录行标识。');
   if(b.database){
-    const schema=sceneTableSchema(b);if(schema.error)push(schema.error);
+    const schema=sceneTableSchema(b,{scene:s});if(schema.error)push(schema.error);
     else{
       if(!b.tableMeta?.signature||b.tableMeta.signature!==schema.signature)push('数据库字段元数据已变化，请重新打开区块编辑并确认。');
       for(const f of fields.filter(f=>!f.technical)){const source=schema.fields.find(c=>c.sinkColumn===f.sinkColumn);if(!source||source.type!==f.type||source.primary!==!!f.primary||source.required!==!!f.required)push(`数据库字段 ${f.sinkColumn||f.key} 元数据不一致或已移除。`);}

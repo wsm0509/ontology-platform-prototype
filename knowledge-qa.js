@@ -27,6 +27,7 @@ function knowledgeQAObjects(config){
 function knowledgeQASources(objectIds,sceneId){
   const entries=new Map();
   for(const link of knowledgeLinks){
+    if(link.domains&&appScenes[sceneId]&&!link.domains.includes(sceneBusinessDomain(appScenes[sceneId])))continue;
     const sourceObjects=(link.scope||'object')==='object'?link.objects.filter(id=>objectIds.includes(id)):[];
     const sourceScene=link.scope==='scene'&&(link.scenes||[]).includes(sceneId)?sceneId:null;
     if(!sourceObjects.length&&!sourceScene)continue;
@@ -48,7 +49,7 @@ function knowledgeQARelationId(r){return JSON.stringify([r.from,r.to,r.name]);}
 function knowledgeQACompile(s,config=knowledgeQAProfile(s)){
   const objectIds=knowledgeQAObjects(config).map(o=>o.id);
   const sources=knowledgeQASources(objectIds,s.id);
-  const links=relations.filter(r=>objectIds.includes(r.from)&&objectIds.includes(r.to)
+  const links=relations.filter(r=>r.relationType!=='permission'&&objectIds.includes(r.from)&&objectIds.includes(r.to)
     &&config.relationIds?.includes(knowledgeQARelationId(r)));
   return {config:structuredClone(config),objectIds,relations:structuredClone(links),sources:knowledgeQAAllowedSources(config,sources)};
 }
@@ -151,7 +152,7 @@ function knowledgeQASettings(){
     ${field('项目边界','project',v.project,'select',knowledgeQAProjects)}</div>
     ${v.scope==='domains'?knowledgeQAList('所属域','domains',domains,v.domains):knowledgeQAList('本体对象','objectIds',objects.map(o=>[o.id,o.name]),v.objectIds)}
     ${knowledgeQAList('可关联检索的关系（当前对象一跳）','relationIds',
-      relations.filter(r=>compiled.objectIds.includes(r.from)&&compiled.objectIds.includes(r.to))
+      relations.filter(r=>r.relationType!=='permission'&&compiled.objectIds.includes(r.from)&&compiled.objectIds.includes(r.to))
         .map(r=>[knowledgeQARelationId(r),`${name(r.from)} · ${r.name} · ${name(r.to)}`]),v.relationIds||[])}
     ${knowledgeQAList('可用知识库（未选择时继承所有已关联知识库）','libraries',libraries,v.libraries)}
     <div class="form-grid section-gap">${field('文档范围','documentMode',v.documentMode,'select',[['inherited','继承对象知识与场景补充'],['selected','限定到指定文档']])}</div>
@@ -431,7 +432,7 @@ document.addEventListener('change',e=>{
     if(group||['scope','project','documentMode'].includes(key)){
       if(group==='objectIds'||group==='domains'||key==='scope'){
         const ids=knowledgeQAObjects(d.draft).map(o=>o.id);
-        d.draft.relationIds=(d.draft.relationIds||[]).filter(id=>relations.some(r=>knowledgeQARelationId(r)===id&&ids.includes(r.from)&&ids.includes(r.to)));
+        d.draft.relationIds=(d.draft.relationIds||[]).filter(id=>relations.some(r=>r.relationType!=='permission'&&knowledgeQARelationId(r)===id&&ids.includes(r.from)&&ids.includes(r.to)));
       }
       if(group!=='documentIds'){
         const compiled=knowledgeQACompile(appScenes[d.sceneId],{...d.draft,documentMode:'inherited'});

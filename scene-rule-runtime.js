@@ -247,7 +247,7 @@ executeWorkflow=function(s,doc,authority,event='submit',failure='正常'){
  const w=workflowScene(s),main=Object.values(w.blocks).find(b=>!b.parent),order=doc[main.path],calls=new Map();
  const cacheKey=(id,params)=>JSON.stringify([id,Object.entries(params).sort(([a],[b])=>a.localeCompare(b))]);
  for(const call of result.calls)if(call.capability&&call.params)calls.set(cacheKey(call.capability,call.params),call);
- const query=(id,params)=>{const key=cacheKey(id,params);if(!calls.has(key)){let response;try{response=callCapability(id,params,failure,authority);if(!response||typeof response!=='object'||typeof response.then==='function')response={capability:id,params,ok:false,error:'查询响应不是同步明确结果'};}catch(error){response={capability:id,params,ok:false,error:'查询失败：'+error.message};}calls.set(key,response);result.calls.push(response);}return calls.get(key);};
+ const query=(id,params)=>{const key=cacheKey(id,params);if(!calls.has(key)){let response;try{response=sceneCall(s,id,params,failure,authority);if(!response||typeof response!=='object'||typeof response.then==='function')response={capability:id,params,ok:false,error:'查询响应不是同步明确结果'};}catch(error){response={capability:id,params,ok:false,error:'查询失败：'+error.message};}calls.set(key,response);result.calls.push(response);}return calls.get(key);};
  for(const r of rules){const issue=sceneRuleCardValidate(s,r);if(issue){result.checks.push({rule:r.id,name:r.name,target:r.scope,status:'未知',level:'阻断',detail:issue,evidence:[]});continue;}
   const card=r.ruleCard,b=w.blocks[r.scope],refs=new Map(card.references.map(ref=>[ref.id,ref])),queries=new Map(card.queries.map(q=>[q.id,q]));
   for(const row of b.many?doc[b.path]:[doc[b.path]]){

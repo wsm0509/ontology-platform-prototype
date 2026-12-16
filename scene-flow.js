@@ -512,7 +512,7 @@ function sceneFlowExecute(s,payload){return sceneFlowContext(s,()=>{
      }
    }
    if(b.object==='ModuleOrder'){
-     const call=callCapability('software.getPackage',{softwareCode:row.softwareCode},state.drawer.flow.failure);result.calls.push(call);
+     const call=sceneCall(s,'software.getPackage',{softwareCode:row.softwareCode},state.drawer.flow.failure);result.calls.push(call);
      const records=(call.normalized||[]).filter(r=>r.properties?.softwareCode===row.softwareCode);
      add('软件本体精确身份与版本',target,['SW-20260032','SW-20260077'].includes(row.softwareCode)&&records.length===1&&records[0].identity===`Software:${row.softwareCode}`&&records[0].properties.version===row.version,'软件编号及版本必须与唯一来源记录一致；未登记的软件不能由模拟器虚构通过。',!call.ok,records.map(r=>({source:'software.getPackage',actual:r.properties,expected:{softwareCode:row.softwareCode,version:row.version}})));
    }

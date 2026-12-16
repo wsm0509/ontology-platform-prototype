@@ -72,7 +72,7 @@ executeWorkflow=function(s,doc,authority,event='submit',failure='正常'){
  const chainRules=workflowScene(s).rules.filter(r=>r.ontologyChain&&r.enabled&&(event==='submit'||r.trigger==='save')),copy=structuredClone(s);copy.workflow.rules=copy.workflow.rules.filter(r=>!r.ontologyChain);
  const result=chainExecuteBefore(copy,doc,authority,event,failure);if(result.errors.length)return result;
  const main=Object.values(workflowScene(s).blocks).find(b=>!b.parent),order=doc[main.path],cache=new Map();
- const query=(id,params)=>{const key=JSON.stringify([id,params]);if(!cache.has(key)){const response=callCapability(id,params,failure,authority);cache.set(key,response);result.calls.push(response);}return cache.get(key);};
+ const query=(id,params)=>{const key=JSON.stringify([id,params]);if(!cache.has(key)){const response=sceneCall(s,id,params,failure,authority);cache.set(key,response);result.calls.push(response);}return cache.get(key);};
  for(const r of chainRules){const issue=sceneRuleChainValidate(s,r);if(issue){result.checks.push({rule:r.id,name:r.name,target:r.scope,status:'未知',level:'阻断',detail:issue,evidence:[]});continue;}const b=workflowScene(s).blocks[r.scope],c=r.ontologyChain;
  for(const row of b.many?doc[b.path]:[doc[b.path]]){const evidence=[],input=source=>{const [origin,key]=source.split('.');return (origin==='row'?row:order)?.[key];},personCode=input(c.applicant.source);let status='未知',detail='申请人身份或部门未知，不能跳过校验。';
  if(personCode){const p=query(c.applicant.capability,{[c.applicant.parameter]:personCode}),records=(p.normalized||[]).filter(x=>x.properties?.personCode===personCode&&x.identity==='Person:'+personCode),department=p.ok&&records.length===1?records[0].properties.department:undefined;
